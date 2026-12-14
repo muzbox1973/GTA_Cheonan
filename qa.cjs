@@ -76,7 +76,14 @@ perform('j',14);perform('j',14);ok(chain===2,'double hit')
 perform('l',16);ok(finisher&&obj.disabled&&chain===3,'spinning finisher')
 for(let n=0;n<14;n++)update(.025)
 obj=fixture('glass',582,394)
-perform('k',14);ok(obj.disabled,'pulse shatters glass')
+let idleRing=walker.device.halo.scale.x
+perform('k',3)
+ok(walker.device.halo.scale.x>idleRing&&shots.length===1,"pulse opens on release")
+ok(shots[0].o.children.length>=5,"pulse core, rings and trail")
+for(let i=0;i<11;i++)update(.025)
+ok(obj.disabled&&shots.length===0,'pulse shatters glass')
+ok(walker.limbs.every(l=>l.ankle.children.length&&Number.isFinite(l.ankle.rotation.x)),'animated feet')
+
 let prevZ=player.z;perform('q',15);ok(player.z>prevZ+2,'dash')
 obj=fixture('building',582,player.z+1.3)
 for(let i=0;i<15;i++)update(.025)
@@ -90,7 +97,7 @@ player=original;yaw=heading=originalYaw;speed=0;keys={};peds.push(...people);tra
 press('f');keys={};function frames(n){for(let i=0;i<n;i++)update(.025)}
 press('e');keys={}
 let rival=peds.find(o=>o.training)
-ok(!!rival,'sparring partner spawned')
+ok(!!rival,'sparring partner spawned');ok(rival.g.cue&&rival.g.details,'rival animation and warning effects')
 let seen=new Set(),far=0,knock=false
 for(let i=0;i<480;i++){
   frames(1)
@@ -150,7 +157,7 @@ let html = fs
     p.on("pageerror", (e) => console.error(e.message, e.stack?.slice(0, 180)));
     await p.setContent(html);
     let r = await p.evaluate(() => window.qa);
-    console.log(r);
+    console.log(r?.length, "checks",r?.slice(-16));
     if (!r) throw Error("failed");
     await p.screenshot({ path: "action.jpg" });
   } finally {

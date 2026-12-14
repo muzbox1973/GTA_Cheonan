@@ -1,3 +1,6 @@
+import { outfit, pack, footprint } from "./fighters.js";
+import { installMotion } from "./motion.js";
+import { gauntlet, indicator, effects as createEffects } from "./pulse.js";
 import {
   rigFighter,
   recovering,
@@ -1462,14 +1465,19 @@ const numberPatch = badge("041", "#fff3cc", "#152135"),
 function person(c) {
   let g = new T.Group();
   scene.add(g);
+  const rival = c === 0xff692e;
   let main = c === 0xff692f,
     skin = main
       ? 0xd69469
       : [0xbd7952, 0xe7aa7e, 0xe7b487][Math.floor(rng() * 3)],
     jeans = main ? 0x22324a : rng() > 0.5 ? 0x364463 : 0x282739,
     hair = main ? 0x211820 : 0x302327;
-  if (c === 0xff692e) c = 0x9c263b;
-  else if (!main)
+  if (rival) {
+    c = 0xbd263c;
+    hair = 0x352538;
+    jeans = 0x232139;
+    skin = 0xc78964;
+  } else if (!main)
     c = [0x376777, 0x983f4c, 0xb5b2ac, 0x37559c, 0xc88338, 0x534267][
       Math.floor(rng() * 6)
     ];
@@ -1619,7 +1627,7 @@ function person(c) {
       piece(bag, trim, k * 0.124, 0.064, -0.12, 0.027, 0.064, 0.012);
       piece(bag, 0xa8b8ca, k * 0.132, -0.058, -0.157, 0.016, 0.042, 0.009);
     }
-  } else if (rng() < 0.35) {
+  } else if (!rival && rng() < 0.35) {
     oval(head, hair, 0, 0.078, -0.122, 0.155, 0.21, 0.072);
   }
   let limbs = [];
@@ -1718,15 +1726,50 @@ function person(c) {
     limbs.push({ k, arm, elbow, leg, calf });
   }
 
-  let pulse;
-  if (main) {
-    pulse = new T.Group();
-    limbs[0].elbow.add(pulse);
-    pulse.position.y = -0.43;
-    piece(pulse, jeans, 0, -0.04, 0, 0.165, 0.315, 0.19);
-    piece(pulse, neon, 0, -0.19, 0, 0.117, 0.067, 0.133);
-    piece(pulse, neon, 0, -0.048, -0.096, 0.065, 0.16, 0.021);
+  if (!main && !rival) {
+    const look = Math.round((g.id * 17) % 5);
+    if (look === 0 || look === 4) {
+      cloth(chest, ink, [
+        [0.03, 0.199, 0.15],
+        [0.082, 0.208, 0.146],
+      ]);
+      piece(chest, ivory, 0, 0.311, 0.151, 0.02, 0.423, 0.018);
+      for (const k of [-1, 1])
+        piece(
+          chest,
+          ink,
+          0.095 * k,
+          0.466,
+          0.12,
+          0.049,
+          0.214,
+          0.02,
+        ).rotation.z = -k * 0.58;
+    }
+    if (look === 2 || look === 4) {
+      oval(head, jeans, 0, 0.245, 0, 0.158, 0.101, 0.169);
+      oval(head, jeans, 0, 0.209, 0.14, 0.141, 0.012, 0.11);
+    } else if (look === 1) {
+      for (let k of [-1, 1])
+        oval(head, ink, k * 0.055, 0.15, 0.135, 0.052, 0.03, 0.013);
+      piece(head, ink, 0, 0.153, 0.15, 0.043, 0.011, 0.01);
+    }
+    if (look === 3) oval(chest, 0x7b293b, 0, 0.534, 0, 0.166, 0.062, 0.156);
   }
+  if (main || rival)
+    outfit({ g, chest, head, limbs, main, piece, cloth, oval, joint, badge });
+  for (let limb of limbs) {
+    let calf = limb.calf;
+    const pieces = calf.children.filter((o) => o.position.y < -0.337);
+    limb.ankle = joint(calf, 0, -0.37, 0);
+    for (let o of pieces) {
+      o.position.y += 0.37;
+      limb.ankle.add(o);
+    }
+  }
+  if (main || rival) pack(chest, head, limbs);
+  let device = main ? gauntlet(limbs[0].elbow, piece, badge) : null;
+  g.device = device;
   const bones = g.children.slice(),
     hips = joint(g, 0, 0.88, 0);
   for (const bone of bones) {
@@ -1735,65 +1778,12 @@ function person(c) {
   }
   rigFighter(g, hips, chest, head, limbs);
   g.limbs = limbs;
-  g.pose = (type, t, hand) => {
-    const wind = sin(PI * t),
-      rise = sin(PI * min(t / 0.42, 1));
-    if (type === "q") {
-      chest.rotation.x += 0.76 * wind;
-      chest.rotation.z = 0.48 * wind;
-      g.position.y -= 0.17 * wind;
-      for (let { leg, calf, arm, elbow, k } of limbs) {
-        leg.rotation.x = -wind * (1 + k * 0.54);
-        calf.rotation.x = 1.46 * wind;
-        arm.rotation.x = wind * k * 0.95;
-        elbow.rotation.x = -wind;
-      }
-      return;
-    }
-    if (type === "l" && finisher) {
-      const progress = min(1, t / 0.58);
-      g.rotation.y += 2 * PI * progress * progress * (3 - 2 * progress);
-      g.position.y += 0.36 * wind * wind;
-      chest.rotation.z = -0.43 * wind;
-      chest.rotation.x = -0.29 * wind;
-      for (let { leg, calf, arm, elbow, k } of limbs) {
-        leg.rotation.x = k === 1 ? -1.65 * wind : -0.55 * wind;
-        calf.rotation.x = k === 1 ? 1.58 * rise : 1.34 * wind;
-        arm.rotation.z = k * (0.1 + wind * 1.21);
-        arm.rotation.x = -0.2 * wind;
-        elbow.rotation.x = -0.41 * wind;
-      }
-      return;
-    }
-    chest.rotation.y += sin(t * PI) * (type === "j" ? -hand * 0.47 : 0.23);
-    chest.rotation.x += sin(t * PI) * (type === "l" ? -0.27 : 0.11);
-    let f = sin(PI * t),
-      reach = sin(PI * Math.min(1, t * 1.19)) ** 2;
-    for (let { k, arm, leg, calf, elbow } of limbs) {
-      if (type === "j") {
-        arm.rotation.x = -reach * (k === hand ? 1.58 : 0.66) + rise * 0.12;
-        arm.rotation.z = k * (0.11 + 0.29 * rise);
-        chest.rotation.z = -hand * 0.18 * reach;
-        elbow.rotation.x -= k === hand ? (f - reach) * 1.2 : f * 1.1;
-      }
-      if (type === "l") {
-        if (k === 1) {
-          leg.rotation.x = -1.64 * f;
-          calf.rotation.x = 1.26 * f * (1 - reach);
-        }
-        arm.rotation.x = k * f * 0.76;
-      }
-      if (type === "k") {
-        pulse.visible = true;
-        arm.rotation.x = k < 0 ? -1.49 + f * 0.21 : -0.87;
-        elbow.rotation.x = k < 0 ? -0.065 : -0.62;
-        arm.rotation.z = -k * 0.28;
-      }
-    }
-  };
+  if (main || rival) footprint(g);
+  if (rival) g.cue = indicator(limbs);
+  installMotion(g, hips, chest, head, limbs, device);
   g.walk = (t, scale) => {
     g.resetFighter();
-    if (pulse) pulse.visible = false;
+    for (const l of limbs) l.ankle.rotation.x = 0;
     for (let { k, leg, arm, calf, elbow } of limbs) {
       elbow.rotation.x = -0.21 - 0.61 * scale;
       arm.rotation.z = k * (0.101 + scale * 0.034);
@@ -1815,7 +1805,7 @@ function person(c) {
 
 const neon = new T.MeshBasicMaterial({ color: 0x58edff }),
   gold = new T.MeshBasicMaterial({ color: 0xffda49 });
-const orbGeo = new T.SphereGeometry(0.108, 10, 8),
+const fx = createEffects(scene),
   ringGeo = new T.TorusGeometry(0.31, 0.025, 6, 24);
 let action = "",
   elapsed = 0,
@@ -2029,7 +2019,7 @@ function playerHit(kick) {
   comboTime = 0;
   finisher = false;
   kickback = kick ? 1 : 0.72;
-  flash(player, 1.15, gold);
+  fx.burst(new T.Vector3(player.x, 1.16, player.z), yaw, "hit");
   sfx.tone(kick ? 194 : 139, 45, 0.17, 0.24);
   sfx.burst(511, 0.11, 0.29);
   if (!reduced)
@@ -2081,6 +2071,13 @@ function fightStep(p, dt) {
       }
     },
   });
+  p.g.cue?.(p);
+  p.g.settle(
+    dt,
+    time,
+    p.state === "strike" ? 1 : 0.45,
+    p.state === "strike" || recovering(p),
+  );
   if (!p.state) {
     p.g.rotation.set(0, p.face, 0, "YXZ");
     const { a, u, v, l } = p.e;
@@ -2147,6 +2144,7 @@ function react(p, a, projectile = false) {
   if (recovering(p)) return;
   const heavy = !projectile && finisher && action === "l";
   takeHit(p, a, projectile || action === "l" ? 2 : 1, heavy);
+  if (!reduced) hitPause = heavy ? 0.072 : 0.035;
   kickback = finisher ? 1 : 0.52;
   soundFX(finisher ? 280 : 170, 38, 0.145);
   if (!projectile && (action === "j" || action === "l")) scoreHit();
@@ -2159,7 +2157,11 @@ function react(p, a, projectile = false) {
     a,
   );
   p.push = a;
-  flash(p.g.position, 1.23, gold);
+  fx.burst(
+    new T.Vector3(p.g.position.x, 1.22, p.g.position.z),
+    a,
+    projectile ? "pulse" : finisher ? "finish" : "hit",
+  );
 }
 function insideCar(p, center, a, pad = 0.35) {
   let x = p.x - center.x,
@@ -2244,10 +2246,28 @@ function advancePeople(dt) {
     }
     p.g.visible = dist(player, pos) < 68;
     if (p.g.visible) {
-      p.g.walk(time * 5 + p.t, stop || p.stun ? 0 : 0.68);
+      p.phase = (p.phase ?? p.t) + (stop ? 0 : dt * 6.7);
+      p.g.locomotion(p.phase, stop ? 0 : 0.76, 0, time);
       p.g.rotation.x = -0.48 * sin((PI * p.stun) / 0.62);
     }
   }
+}
+function firePulse() {
+  const start = walker.device.heart.localToWorld(new T.Vector3(0, -0.14, 0));
+  const o = fx.bolt();
+  o.position.copy(start);
+  o.rotation.y = yaw;
+  fx.burst(start, yaw, "pulse");
+  sfx.tone(1260, 114, 0.205, 0.18);
+  sfx.burst(1700, 0.093, 0.22);
+  kickback = 0.18;
+  // Sweep from the player's centre so a nearby obstacle cannot be skipped.
+  const ox = start.x - player.x,
+    oz = start.z - player.z;
+  o.position.x = player.x;
+  o.position.z = player.z;
+  const lateral = ox * cos(yaw) - oz * sin(yaw);
+  shots.push({ o, a: yaw, life: 1.24, ox, oz, lateral });
 }
 function animateAction(dt) {
   if (foot !== footTips) {
@@ -2289,20 +2309,8 @@ function animateAction(dt) {
       dashCD = 0.63;
       soundFX(245, 72, 0.22);
     }
-    if (action === "k") soundFX(810, 150, 0.11);
-    if (action === "k") {
-      let o = new T.Mesh(orbGeo, neon);
-      scene.add(o);
-      o.position.set(
-        player.x + sin(yaw) * 0.15,
-        1.33,
-        player.z + cos(yaw) * 0.15,
-      );
-      shots.push({ o, a: yaw, life: 1.24 });
-      flash(o.position, 1.33, neon);
-    }
+    if (action === "k") soundFX(255, 955, 0.088);
   }
-
   if (action) {
     let d = finisher ? 0.67 : durations[action],
       t = elapsed / d;
@@ -2339,7 +2347,17 @@ function animateAction(dt) {
         );
       else if (hit) react(hit, yaw);
     }
-    walker.pose(action, min(1, elapsed / d), hand);
+    walker.perform(
+      action,
+      min(1, elapsed / d),
+      hand,
+      finisher,
+      dashAngle - yaw,
+    );
+    walker.settle(dt, time, 1, true);
+    if (action === "k" && t < 0.31 && elapsed / d >= 0.31) firePulse();
+    if (action === "q" && t === 0)
+      fx.burst(new T.Vector3(player.x, 0.32, player.z), dashAngle, "dash");
     const limb = walker.limbs.find((l) => l.k === (action === "l" ? 1 : hand));
     trace(
       dt,
@@ -2347,19 +2365,29 @@ function animateAction(dt) {
       action === "l" ? limb.calf : limb.elbow,
     );
     if (elapsed >= d) action = "";
-  } else trace(dt, false);
+  } else {
+    trace(dt, false);
+    if (foot) walker.settle(dt, time, walkWeight, !!(stagger || getup));
+  }
   for (let i = shots.length - 1; i >= 0; i--) {
     let b = shots[i],
       pos = b.o.position;
     b.life -= dt;
-    for (let n = 0; n < 6; n++) {
-      pos.x += sin(b.a) * dt * 6;
-      pos.z += cos(b.a) * dt * 6;
+    const correction = b.lateral * min(1, (dt * 36) / 1.2);
+    b.lateral -= correction;
+    const dx = sin(b.a) * dt * 36 + b.ox - cos(b.a) * correction,
+      dz = cos(b.a) * dt * 36 + b.oz + sin(b.a) * correction;
+    b.ox = b.oz = 0;
+    const segments = max(1, Math.ceil(hypot(dx, dz) / 0.115));
+    for (let n = 0; n < segments; n++) {
+      pos.x += dx / segments;
+      pos.z += dz / segments;
       let hit = peds.find(
         (p) => !recovering(p) && dist(p.g.position, pos) < 0.57,
       );
       if (blocked(pos, 0.1) || carAt(pos) || hit) {
         let barrier = damage.at(pos, 0.1);
+        if (barrier || !hit) fx.burst(pos, b.a, "pulse");
         if (barrier) damage.strike(barrier, pos, b.a, 25, "pulse");
         else if (hit) react(hit, b.a, true);
         else flash(pos, pos.y, neon);
@@ -2368,7 +2396,7 @@ function animateAction(dt) {
       }
     }
     if (b.life <= 0) {
-      scene.remove(b.o);
+      fx.release(b.o);
       shots.splice(i, 1);
     }
   }
@@ -2875,6 +2903,8 @@ renderer.domElement.onpointermove = (e) => {
   }
 };
 let tick = 0;
+let stridePhase = 0,
+  walkWeight = 0;
 function update(dt) {
   time += dt;
   updateEffects(dt);
@@ -2924,7 +2954,14 @@ function update(dt) {
   walker.visible = foot;
   if (foot) {
     place(walker, player, yaw);
-    walker.walk(time * (keys.shift ? 13 : 9), speed ? 1 : 0);
+    stridePhase += speed * dt * (keys.shift ? 3.58 : 4.98);
+    walkWeight += ((speed ? 1 : 0) - walkWeight) * (1 - Math.exp(-dt * 16));
+    walker.locomotion(
+      stridePhase,
+      walkWeight,
+      keys.shift && speed ? 1 : 0,
+      time,
+    );
     if (
       focus &&
       !stagger &&
@@ -2988,6 +3025,7 @@ function update(dt) {
       t.b = pick(b.links.filter(([n]) => n !== a || b.links.length === 1))[0];
     }
   }
+  fx.tick(dt);
   damage.tick(dt);
   animateAction(dt);
   if (dist(player, target) < 8 && abs(speed) < 2) {
@@ -3068,7 +3106,7 @@ function update(dt) {
     let mx = player.x + sin(sideAngle) * focusRange * 0.5,
       mz = player.z + cos(sideAngle) * focusRange * 0.5;
     let a = sideAngle + viewSide * 1.98,
-      d = 3.15 + focusRange * 0.39;
+      d = 2.65 + focusRange * 0.42;
     for (let i = 0.6; i <= d; i += 0.18) {
       let sample = pt(mx + sin(a) * i, mz + cos(a) * i);
       if (blocked(sample, 0.17, 1.2)) {
@@ -3080,7 +3118,7 @@ function update(dt) {
     cam.position.lerp(
       new T.Vector3(
         mx + sin(a) * d,
-        1.82 + 0.19 * focusRange + max(0, 3 - d),
+        1.55 + 0.17 * focusRange + max(0, 3 - d),
         mz + cos(a) * d,
       ),
       f,
@@ -3110,11 +3148,16 @@ function toggleSky() {
   $("skyView").textContent = panorama ? "복귀" : "전망";
 }
 $("skyView").onclick = toggleSky;
-let last = performance.now();
+let hitPause = 0,
+  last = performance.now();
 function frame(now) {
   let dt = min((now - last) / 1000, 0.06);
   last = now;
   if (!mode) {
+    if (hitPause > 0) {
+      hitPause = max(0, hitPause - dt);
+      dt *= 0.16;
+    }
     update(dt);
     renderer.render(scene, cam);
   }
