@@ -6,6 +6,10 @@ let src = fs.readFileSync("game.js", "utf8").replace(
 update(.02)
 let results=[]
 function ok(cond,msg){if(!cond)throw Error(msg);results.push(msg)}
+const towers=solids.filter(b=>b.levels>=13)
+ok(towers.length>=20&&towers.some(b=>b.levels===35),'skyline '+towers.length+' towers')
+ok(towers.some(b=>dist(player,b)<220&&b.levels>=20),'visible high-rise near spawn')
+ok(solids.every(b=>!b.spec||!b.levels),'original landmarks retained')
 ok(solids.filter(s=>s.spec?.base===18).length===17,'17 blocks')
 for(let b of blocks)ok(elevations.has(b.base),b.name)
 for(let e of edges)for(let i=0;i<e.l;i++)if(blocked(pt(e.a.x+e.u*i,e.a.z+e.v*i),2))throw Error('blocked '+e.name+' '+e.a.x+' '+e.a.z)

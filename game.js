@@ -1,3 +1,5 @@
+import { createSound } from "./sound.js";
+import { tower, towerFloors } from "./skyline.js";
 import { createDamage, types } from "./damage.js";
 import {
   rect,
@@ -17,7 +19,7 @@ let seed = 178,
   rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647,
   pick = (a) => a[Math.floor(rand() * a.length)];
 const scene = new T.Scene(),
-  cam = new T.PerspectiveCamera(64, 1, 0.2, 460),
+  cam = new T.PerspectiveCamera(64, 1, 0.2, 760),
   renderer = new T.WebGLRenderer({ antialias: true });
 document.body.prepend(renderer.domElement);
 function resize() {
@@ -29,10 +31,10 @@ function resize() {
 onresize = resize;
 resize();
 scene.background = new T.Color(0xffd9b9);
-scene.fog = new T.FogExp2(0xffdcc4, 0.0048);
+scene.fog = new T.FogExp2(0xffdcc4, 0.0027);
 const solar = new T.Vector3(-0.18, 0.245, -0.95).normalize();
 const sky = new T.Mesh(
-  new T.SphereGeometry(430, 32, 24),
+  new T.SphereGeometry(705, 32, 24),
   new T.ShaderMaterial({
     side: T.BackSide,
     depthWrite: false,
@@ -726,9 +728,12 @@ function building(x, z, w, d, h, a, idx, spec) {
   function part(c, i, y, j, W, H, D) {
     box(null, c, x + C * i + S * j, y, z - S * i + C * j, W, H, D, a);
   }
+  const levels = idx == null ? towerFloors(x, z) : 0;
+  if (levels) h = 4.8 + (levels - 1) * 3.45;
   owner = damage.group("building");
+  owner.tall = levels > 0 || h > 36;
   damage.attach(owner, register(x, z, w, d, a, h, "building"));
-  solids.push({ x, z, C, S, w: w / 2, d: d / 2, spec, h });
+  solids.push({ x, z, C, S, w: w / 2, d: d / 2, spec, h, levels });
   shade(x, z, w * 0.96, d * 0.96, 0.92);
   let style = idx === 18 ? 2 : Math.floor(rand() * 12),
     shop = idx ?? Math.floor(rand() * 12);
@@ -751,6 +756,13 @@ function building(x, z, w, d, h, a, idx, spec) {
       0.24,
       d + 0.38,
     );
+    owner = null;
+    return;
+  }
+  if (levels) {
+    tower(part, w, d, levels, x, z);
+    part(shopfronts[shop], 0, 2.4, 0, w - 0.22, 4.8, d - 0.22);
+    part(0x29374a, 0, 4.8, 0, w + 0.78, 0.33, d + 0.78);
     owner = null;
     return;
   }
@@ -1068,7 +1080,16 @@ function stream() {
     for (let m of arr) {
       let dx = m.elements[12] - player.x,
         dz = m.elements[14] - player.z;
-      if (dx * dx + dz * dz < r * r && !m.owner?.dead) {
+      const radius = m.owner?.tall
+        ? 610
+        : m.owner?.kind === "building"
+          ? panorama
+            ? 545
+            : 395
+          : panorama && r >= 180
+            ? 415
+            : r;
+      if (dx * dx + dz * dz < radius * radius && !m.owner?.dead) {
         o.setMatrixAt(i, m);
         let weight = m.owner ? m.owner.hp / types[m.owner.kind][1] : 1;
         o.setColorAt(
@@ -1797,20 +1818,8 @@ let chain = 0,
 const comboUI = $("combo"),
   damageUI = $("damage");
 const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
-function soundFX(freq, end, duration) {
-  if (!audio || !sound) return;
-  const tone = audio.createOscillator(),
-    amp = audio.createGain(),
-    t = audio.currentTime;
-  tone.type = "triangle";
-  tone.frequency.setValueAtTime(freq, t);
-  tone.frequency.exponentialRampToValueAtTime(end, t + duration);
-  amp.gain.setValueAtTime(0.1, t);
-  amp.gain.exponentialRampToValueAtTime(0.001, t + duration);
-  tone.connect(amp).connect(audio.destination);
-  tone.start();
-  tone.stop(t + duration);
-}
+const sfx = createSound($("mute")),
+  soundFX = sfx.tone;
 function impact({ name, ratio, broken, wall, x, z, y, source }) {
   if (source === "traffic" && dist({ x, z }, player) > 22) return;
   damageTime = 1.75;
@@ -1823,7 +1832,7 @@ function impact({ name, ratio, broken, wall, x, z, y, source }) {
     : Math.ceil(ratio * 100) + "%";
   $("durability").style.transform = "scaleX(" + ratio + ")";
   flash({ x, z }, y, broken ? neon : gold);
-  soundFX(broken ? 300 : 152, 42, broken ? 0.24 : 0.11);
+  sfx.crash(name, broken);
   kickback = broken ? 1 : 0.52;
   if (source === "melee") scoreHit();
 }
@@ -2176,11 +2185,7 @@ let player = pt(546.6, 591),
   msg = 0,
   route = [],
   target,
-  heading = yaw,
-  audio,
-  osc,
-  gain,
-  sound = false;
+  heading = yaw;
 const pin = new T.Group();
 scene.add(pin);
 for (let i = 0; i < 2; i++) {
@@ -2348,7 +2353,7 @@ function menu(m) {
     m === "map"
       ? "지도를 클릭하면 가까운 도로로 안내합니다.　" +
         (custom ? '<button id="cancel">경유지 취소</button>' : "")
-      : "<p>연두색 표식을 따라 목적지에서 멈추면 배달료를 받습니다.<br>6번째 배달 후 새 회차가 시작됩니다. 지도에서 자유롭게 경유지를 선택할 수 있습니다.</p>WASD / 방향키 이동 · Space 급제동 · F 승하차 · Shift 달리기 · 도보 Q 회피 · J 펀치 · L 발차기 · K 또는 클릭 펄스건 · 우클릭 드래그 방향 전환<br>C 시점 변경 · 마우스 드래그로 둘러보기 · R 도로 복귀 · M 지도 · Esc 일시 정지";
+      : "<p>연두색 표식을 따라 목적지에서 멈추면 배달료를 받습니다.<br>6번째 배달 후 새 회차가 시작됩니다. 지도에서 자유롭게 경유지를 선택할 수 있습니다.</p>WASD / 방향키 이동 · Space 급제동 · F 승하차 · Shift 달리기 · 도보 Q 회피 · J 펀치 · L 발차기 · K 또는 클릭 펄스건 · 우클릭 드래그 방향 전환<br>V 도시 전망 · H 경적 · C 시점 변경 · 마우스 드래그로 둘러보기 · R 도로 복귀 · M 지도 · Esc 일시 정지";
   if (m === "map") {
     map(true);
     if ($("cancel"))
@@ -2358,7 +2363,7 @@ function menu(m) {
         menu("");
       };
   }
-  if (gain) gain.gain.value = sound && !m ? 0.035 : 0;
+  sfx.pause(!!m);
 }
 $("big").onclick = (e) => {
   let r = e.target.getBoundingClientRect();
@@ -2374,20 +2379,7 @@ $("big").onclick = (e) => {
 $("mini").onclick = () => menu("map");
 $("pause").onclick = () => menu("pause");
 $("resume").onclick = () => menu("");
-$("mute").onclick = () => {
-  if (!audio) {
-    audio = new AudioContext();
-    osc = audio.createOscillator();
-    osc.type = "triangle";
-    gain = audio.createGain();
-    osc.connect(gain).connect(audio.destination);
-    osc.start();
-  }
-  audio.resume();
-  sound = !sound;
-  gain.gain.value = sound ? 0.035 : 0;
-  $("mute").innerText = sound ? "소리 끄기" : "소리 켜기";
-};
+
 const carBody = (p, a) => rect(p, a, 1.17, 2.49);
 const personBody = (p) => rect(p, 0, 0.38, 0.38);
 function canMove(q, a, previous) {
@@ -2533,7 +2525,9 @@ function press(k) {
     view = (view + 1) % 3;
     say(["추적 시점", "낮은 시점", "넓은 시점"][view]);
   }
+  if (k === "v") toggleSky();
   if (k === "r") recover();
+  if (k === "h" && !foot) sfx.horn();
   if (k === "f") {
     if (foot) {
       if (dist(player, park) > 4) return say("노란 차량 가까이에서 탑승하세요");
@@ -2554,6 +2548,7 @@ function press(k) {
       foot = true;
       say("J → J → L 회전 킥　·　Q 회피");
     }
+    sfx.door();
     speed = 0;
   }
 }
@@ -2669,7 +2664,9 @@ function update(dt) {
       max(0, abs(speed) - dt * (keys[" "] ? 32 : f ? 0.8 : 4));
   }
   advancePeople(dt);
+  const incomingSpeed = abs(speed);
   movePlayer(dt, turn);
+  if (!foot && incomingSpeed > 3 && speed === 0) sfx.burst(254, 0.2, 0.47);
   for (let r of rims) r.rotation.z += dt * speed * 2.24;
   for (let o of glows) o.material.opacity = keys[" "] || keys.s ? 1 : 0.39;
   stopLights[0].color.set(keys[" "] || keys.s ? 0xff9585 : 0xff2820);
@@ -2727,6 +2724,7 @@ function update(dt) {
       say("경유지 도착　·　배달 경로 복귀");
     } else {
       let fee = jobs[mission++ % 6][3];
+      sfx.reward();
       cash += fee;
       say(
         (mission % 6 ? "배달 완료" : "6건 완주! 새 회차 시작") +
@@ -2747,7 +2745,7 @@ function update(dt) {
   $("num").innerText = String(Math.round(abs(speed) * 3.6)).padStart(3, "0");
   $("unit").innerText = foot ? "도보" : speed < 0 ? "R" : "KM/H";
   $("bar").style.width = (abs(speed) / (foot ? 8 : 48)) * 100 + "%";
-  if (osc) osc.frequency.value = foot ? 0 : 56 + abs(speed) * 4.5;
+  sfx.update(dt, speed, foot, keys);
   heading += (yaw - heading) * (1 - Math.exp(-dt * 10));
   if (!dragging) orbit *= Math.exp(-dt * 5);
   if (!foot || speed || turn || action) portrait = false;
@@ -2777,9 +2775,13 @@ function update(dt) {
     }
     cam.lookAt(
       player.x + sin(pan) * 6,
-      foot ? 1.05 : [1.045, 1.3, 0.85][view],
+      foot ? 1.05 : [1.67, 1.3, 0.85][view],
       player.z + cos(pan) * 6,
     );
+  }
+  if (panorama) {
+    cam.position.set(player.x - sin(pan) * 93, 137, player.z - cos(pan) * 93);
+    cam.lookAt(player.x + sin(pan) * 119, 14, player.z + cos(pan) * 119);
   }
   sky.position.copy(cam.position);
   sun.target.position.set(player.x, 0, player.z);
@@ -2795,6 +2797,13 @@ function update(dt) {
   cam.updateProjectionMatrix();
   sun.position.set(player.x - 37, 83, player.z - 125);
 }
+let panorama = false;
+function toggleSky() {
+  panorama = !panorama;
+  anchor.x = -1000;
+  $("skyView").textContent = panorama ? "복귀" : "전망";
+}
+$("skyView").onclick = toggleSky;
 let last = performance.now();
 function frame(now) {
   let dt = min((now - last) / 1000, 0.06);
