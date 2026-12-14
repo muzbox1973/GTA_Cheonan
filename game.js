@@ -1,5 +1,10 @@
 import { outfit, pack, footprint } from "./fighters.js";
-import { installMotion } from "./motion.js";
+import {
+  installMotion,
+  RUN_SPEED,
+  WALK_SPEED,
+  strideLength,
+} from "./motion.js";
 import { gauntlet, indicator, effects as createEffects } from "./pulse.js";
 import {
   rigFighter,
@@ -2904,7 +2909,8 @@ renderer.domElement.onpointermove = (e) => {
 };
 let tick = 0;
 let stridePhase = 0,
-  walkWeight = 0;
+  walkWeight = 0,
+  runWeight = 0;
 function update(dt) {
   time += dt;
   updateEffects(dt);
@@ -2913,10 +2919,11 @@ function update(dt) {
   let f = keys.s ? -1 : keys.w ? 1 : 0,
     turn = Number(!!keys.a) - Number(!!keys.d);
   if (foot) {
+    const goalSpeed = f < 0 ? -2.15 : f * (keys.shift ? RUN_SPEED : WALK_SPEED);
     speed =
       action === "q"
         ? 15 * sin((PI * elapsed) / durations.q)
-        : f * (keys.shift ? 8 : 4);
+        : speed + clamp(goalSpeed - speed, -dt * 21, dt * 21);
     if (action === "q") turn = 0;
     if (action || pending || stagger || getup) portrait = false;
   } else {
@@ -2945,7 +2952,9 @@ function update(dt) {
     yaw += atan2(sin(angle), cos(angle)) * min(1, dt * 12);
   }
   const incomingSpeed = abs(speed);
+  const beforeMove = player;
   movePlayer(dt, turn);
+  let stepContact = false;
   if (!foot && incomingSpeed > 3 && speed === 0) sfx.burst(254, 0.2, 0.47);
   for (let r of rims) r.rotation.z += dt * speed * 2.24;
   for (let o of glows) o.material.opacity = keys[" "] || keys.s ? 1 : 0.39;
@@ -2954,14 +2963,21 @@ function update(dt) {
   walker.visible = foot;
   if (foot) {
     place(walker, player, yaw);
-    stridePhase += speed * dt * (keys.shift ? 3.58 : 4.98);
-    walkWeight += ((speed ? 1 : 0) - walkWeight) * (1 - Math.exp(-dt * 16));
-    walker.locomotion(
-      stridePhase,
-      walkWeight,
-      keys.shift && speed ? 1 : 0,
-      time,
-    );
+    const moved = dist(player, beforeMove);
+    const running =
+      speed > 0
+        ? clamp((speed - WALK_SPEED) / (RUN_SPEED - WALK_SPEED), 0, 1)
+        : 0;
+    runWeight += (running - runWeight) * (1 - Math.exp(-dt * 15));
+    const advancing = action !== "q" && moved > 0.0001 && !getup && !stagger;
+    const oldStep = Math.floor(stridePhase / PI);
+    if (advancing)
+      stridePhase +=
+        (Math.sign(speed) * moved * 2 * PI) / strideLength(runWeight);
+    stepContact = advancing && Math.floor(stridePhase / PI) !== oldStep;
+    const weight = advancing ? clamp(moved / (dt * 1.55), 0, 1) : 0;
+    walkWeight += (weight - walkWeight) * (1 - Math.exp(-dt * 18));
+    walker.locomotion(stridePhase, walkWeight, runWeight, time);
     if (
       focus &&
       !stagger &&
@@ -3054,8 +3070,8 @@ function update(dt) {
   stream();
   $("num").innerText = String(Math.round(abs(speed) * 3.6)).padStart(3, "0");
   $("unit").innerText = foot ? "도보" : speed < 0 ? "R" : "KM/H";
-  $("bar").style.width = (abs(speed) / (foot ? 8 : 48)) * 100 + "%";
-  sfx.update(dt, speed, foot, keys);
+  $("bar").style.width = (abs(speed) / (foot ? RUN_SPEED : 48)) * 100 + "%";
+  sfx.update(speed, foot, keys, stepContact);
   heading += (yaw - heading) * (1 - Math.exp(-dt * 10));
   if (!dragging) orbit *= Math.exp(-dt * 5);
   if (!foot || speed || turn || action) portrait = false;

@@ -9,7 +9,6 @@ export function createSound(button) {
     voices = [],
     paused = false,
     enabled = true,
-    step = 0,
     lastGear = 0;
   const target = (param, value, rate = 0.04) =>
     param.setTargetAtTime(value, ctx.currentTime, rate);
@@ -116,7 +115,7 @@ export function createSound(button) {
       sync();
     }
   };
-  function update(dt, speed, foot, keys) {
+  function update(speed, foot, keys, stepContact) {
     if (!ctx || paused || !enabled) return;
     let v = Math.abs(speed),
       gas = keys.w || keys.s,
@@ -143,14 +142,10 @@ export function createSound(button) {
     );
     if (!foot && gear > lastGear) tone(149, 62, 0.13, 0.15);
     lastGear = gear;
-    if (foot && v > 0.1) {
-      step -= dt;
-      if (step <= 0) {
-        tone(142, 48, 0.115, 0.16);
-        burst(1100, 0.1, 0.24);
-        step = v > 5 ? 0.215 : 0.33;
-      }
-    } else step = 0;
+    if (foot && stepContact) {
+      tone(142, 48, 0.115, 0.16);
+      burst(1100, 0.1, 0.24);
+    }
   }
   function crash(name, broken) {
     tone(broken ? 235 : 162, 38, 0.31, 0.32);

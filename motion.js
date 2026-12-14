@@ -1,3 +1,6 @@
+export const WALK_SPEED = 2.55;
+export const RUN_SPEED = 5.2;
+export const strideLength = (run) => 1.48 + 1.07 * run;
 const { PI, min, max, cos, sin, acos, atan2, hypot } = Math;
 const unit = (t) => max(0, min(1, t));
 function ease(t) {
@@ -18,7 +21,8 @@ export function installMotion(g, hips, chest, head, limbs, device) {
   let prevHeight = 0.88,
     valid = false,
     charge = 0,
-    air = 0;
+    air = 0,
+    groundLift = 0;
   function settle(dt, clock, motion, active) {
     const alpha = valid ? 1 - Math.exp(-dt * (active ? 53 : 25)) : 1;
     for (let i = 0; i < joints.length; i++) {
@@ -41,7 +45,10 @@ export function installMotion(g, hips, chest, head, limbs, device) {
             const v = ankle.position.clone().set(0, -0.101, z);
             bottom = min(bottom, ankle.localToWorld(v).y);
           }
-        hips.position.y += max(-0.17, min(0.15, 0.019 + 0.305 * air - bottom));
+        hips.position.y += max(
+          -0.17,
+          min(0.15, 0.019 + groundLift + 0.305 * air - bottom),
+        );
       }
     }
     valid = true;
@@ -51,43 +58,72 @@ export function installMotion(g, hips, chest, head, limbs, device) {
     charge = 0;
     air = 0;
     g.resetFighter();
-    const cycle = phase / (2 * PI),
-      weight = sin(phase * 2) * amount;
-    let height = 0.85 - 0.034 * amount - 0.061 * run * amount + 0.034 * weight;
-    hips.position.set(0.026 * cos(phase) * amount, height, 0);
+    const cycle = phase / (2 * PI);
+    // A planted foot travels backward by the distance covered during stance.
+    // Running has a shorter stance and a brief flight phase between contacts.
+    const stance = 0.58 - 0.18 * run;
+    const travel = strideLength(run) * stance;
+    const withinStep = (((cycle * 2) % 1) + 1) % 1;
+    const flight = unit((withinStep - stance * 2) / max(0.001, 1 - stance * 2));
+    groundLift = sin(PI * flight) ** 2 * 0.06 * run * amount;
+    const height =
+      0.849 -
+      amount * (0.036 + 0.039 * run) -
+      cos(phase * 2) * amount * (0.015 + 0.018 * run);
+    hips.position.set(0.018 * cos(phase) * amount, height, 0);
     g.position.y = 0;
     for (const { k, leg, calf, ankle, arm, elbow } of limbs) {
-      const f = (((cycle + (k === 1 ? 0.5 : 0)) % 1) + 1) % 1,
-        pass = f < 0.5 ? 0 : (f - 0.5) * 2;
-      const z =
-        amount *
-          (0.303 + 0.054 * run) *
-          (f < 0.5 ? 1 - 4 * f : 2 * ease(pass) - 1) +
-        k * 0.064 * (1 - amount);
-      const lift = sin(pass * PI) ** 2 * (0.125 + 0.18 * run) * amount;
-      const y = height - 0.077 - lift;
-      const length = min(0.802, hypot(y, z));
-      const knee = 2 * acos(unit(length / 0.804));
-      leg.rotation.set(
-        -atan2(z, y) - knee / 2,
-        0,
-        k * (0.045 + 0.035 * (1 - amount)),
+      const footPhase = (((cycle + (k === 1 ? 0.5 : 0)) % 1) + 1) % 1;
+      const swing = unit((footPhase - stance) / (1 - stance));
+      const support = footPhase < stance;
+      const progression = support
+        ? 0.5 - footPhase / stance
+        : ease(swing) - 0.5;
+      const forward = amount * travel * progression + k * 0.05 * (1 - amount);
+      const clearance = sin(PI * swing) ** 2 * (0.1 + 0.17 * run) * amount;
+      const down = height - 0.1 - clearance;
+      const upper = 0.402,
+        lower = 0.37;
+      const reach = min(upper + lower - 0.002, hypot(down, forward));
+      const thigh = acos(
+        unit((upper ** 2 + reach ** 2 - lower ** 2) / (2 * upper * reach)),
       );
-      calf.rotation.x = knee;
+      const bend =
+        PI -
+        acos(
+          max(
+            -1,
+            min(
+              1,
+              (upper ** 2 + lower ** 2 - reach ** 2) / (2 * upper * lower),
+            ),
+          ),
+        );
+      leg.rotation.set(
+        -atan2(forward, down) - thigh,
+        0,
+        k * (0.038 + 0.022 * (1 - amount)),
+      );
+      calf.rotation.x = bend;
+      const toeOff = support
+        ? bump(footPhase / stance, 0.69, 1, 1.3)
+        : 1 - ease(swing / 0.42);
+      const heelStrike = bump(footPhase, -0.05, 0, 0.14);
       ankle.rotation.x =
         -leg.rotation.x -
-        knee +
-        amount * (0.45 + 0.44 * run) * bump(f, 0.36, 0.64, 0.96);
+        bend +
+        amount * (toeOff * (0.28 + 0.25 * run) - heelStrike * 0.14);
+      const armSwing = cos(phase - 0.17) * k;
       arm.rotation.x =
-        k * cos(phase - 0.26) * amount * (0.5 + 0.34 * run) + 0.08;
-      arm.rotation.z = k * (0.112 + 0.083 * run);
-      elbow.rotation.x =
-        -0.31 - amount * (0.37 + 0.68 * run) + k * 0.1 * sin(phase) * amount;
+        0.035 - 0.12 * run * amount + armSwing * amount * (0.44 + 0.25 * run);
+      arm.rotation.z = k * (0.095 + 0.037 * run);
+      elbow.rotation.x = -0.3 - amount * (0.36 + 0.72 * run - armSwing * 0.16);
     }
+    hips.rotation.y = 0.105 * cos(phase) * amount;
     chest.rotation.set(
-      0.044 + amount * (0.093 + 0.19 * run) + 0.013 * sin(clock * 3),
-      -0.24 * cos(phase) * amount,
-      0.042 * sin(phase) * amount,
+      0.037 + amount * (0.069 + 0.144 * run) + 0.012 * sin(clock * 3),
+      -0.22 * cos(phase) * amount,
+      0.028 * sin(phase) * amount,
     );
     head.rotation.set(
       -chest.rotation.x * 0.74,
@@ -96,6 +132,7 @@ export function installMotion(g, hips, chest, head, limbs, device) {
     );
   };
   g.perform = (type, t, side, finish, heading) => {
+    groundLift = 0;
     const gather = bump(t, 0, 0.18, 0.39),
       extend = bump(t, 0.18, 0.4, 0.82),
       release = bump(t, 0.39, 0.65, 1),
