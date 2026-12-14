@@ -37,3 +37,9 @@ npm test
 이미 설치된 Chromium을 쓰려면 환경 변수 `CHROME_PATH`에 실행 파일의 절대 경로를 지정하세요. 테스트는 충돌과 후진, 연속기, 회피, 구조물 파괴와 통과 판정을 확인하고 `action.jpg`를 생성합니다.
 
 Three.js와 Barlow Condensed의 라이선스는 빌드된 HTML 끝에 포함됩니다. 배경 지도는 프로젝트에 제공된 캡처입니다.
+
+## Vercel 배포
+
+GitHub에서 `muzbox1973/GTA_Cheonan` 저장소를 가져와 프로젝트 루트를 `./`로 지정하세요. 프레임워크는 **Other**이며 별도 환경 변수는 필요하지 않습니다. `vercel.json`이 `npm ci`와 `npm run build`를 실행하고 `dist` 폴더를 배포하도록 설정합니다.
+
+로컬에서는 `npm run build` 후 `dist/index.html`이 배포용 파일이고 루트의 `index.html`은 동일한 오프라인 실행본입니다.

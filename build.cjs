@@ -28,3 +28,7 @@ let licenses = ["three", "@fontsource/barlow-condensed"]
   .map((n) => fs.readFileSync("node_modules/" + n + "/LICENSE", "utf8"))
   .join("\n");
 fs.writeFileSync("index.html", html + "\n<!--\n" + licenses + "\n-->");
+
+// Keep the downloadable game at the root and publish only the game on Vercel.
+fs.mkdirSync("dist", { recursive: true });
+fs.copyFileSync("index.html", "dist/index.html");
