@@ -16,7 +16,7 @@ for(let e of edges)for(let i=0;i<e.l;i++)if(blocked(pt(e.a.x+e.u*i,e.a.z+e.v*i),
 ok(true,'all roads open')
 press('f');update(.02);ok(foot,'walk')
 let p=peds[0]
-let reset=(d)=>{p.stun=0;p.dir=1;p.s=12;p.e={a:pt(player.x+6.64,player.z-12+d),l:24,u:0,v:1,w:10};place(p.g,pt(player.x,player.z+d),0)}
+let reset=(d)=>{p.state=null;p.hits=0;p.stun=0;p.dir=1;p.s=12;p.e={a:pt(player.x+6.64,player.z-12+d),l:24,u:0,v:1,w:10};place(p.g,pt(player.x,player.z+d),0)}
 yaw=heading=0;reset(.8);keys.w=true;let z0=player.z;update(.06);keys={};ok(player.z<z0+.13,'ped blocks walk')
 for(let k of ['j','l','k']){
 reset(1.1);press(k);keys={};for(let i=0;i<6;i++)update(.05)
@@ -85,6 +85,45 @@ foot=false;action=pending='';chain=0;comboTime=0;damageTime=0;updateEffects(.01)
 
 
 player=original;yaw=heading=originalYaw;speed=0;keys={};peds.push(...people);traffic.push(...cars)
+
+
+press('f');keys={};function frames(n){for(let i=0;i<n;i++)update(.025)}
+press('e');keys={}
+let rival=peds.find(o=>o.training)
+ok(!!rival,'sparring partner spawned')
+let seen=new Set(),far=0,knock=false
+for(let i=0;i<480;i++){
+  frames(1)
+  if(rival.state)seen.add(rival.state+(rival.state==='strike'&&rival.kick?'Kick':''))
+  if(rival.state==='back')far=Math.max(far,dist(player,rival.g.position))
+  knock||=getup>0
+}
+ok(seen.has('ready')&&seen.has('strike')&&seen.has('strikeKick'),'rival winds up, punches and kicks')
+ok(seen.has('back')&&far>2.1,'rival retreats after attack')
+ok(knock&&balance===3&&!getup,'player knockdown and recovery')
+ok(!peds.includes(rival),'sparring ends cleanly')
+press('e');keys={};rival=peds.find(o=>o.training)
+for(let i=0;i<100&&rival.state!=='ready';i++)frames(1)
+frames(13);press('q');keys={};frames(17)
+ok(balance===3&&!stagger,'dodge avoids incoming blow')
+press('e');keys={};frames(50)
+ok(!peds.some(o=>o.training),'cancel sparring')
+player=pt(544,580);yaw=heading=0
+let testNPC={g:person(0xff692e),e:nearest(player).e,s:8,t:0,dir:1}
+place(testNPC.g,pt(544,581.12),PI);peds.push(testNPC)
+perform('j',14);ok(testNPC.state==='hurt','ped reacts to hit')
+frames(40);ok(testNPC.state==='strike'&&balance===2,'ped counterattack lands')
+frames(14);ok(testNPC.state==='back','ped backs off')
+place(testNPC.g,pt(544,581.12),PI)
+react(testNPC,0,true)
+ok(testNPC.state==='fall','third point knocks down')
+frames(23);ok(testNPC.state==='down','down pose held')
+let beforeHit=testNPC.timer;react(testNPC,0,true);ok(testNPC.timer===beforeHit&&testNPC.state==='down','downed NPC ignores hits')
+frames(58);ok(testNPC.state==='rise','NPC begins standing')
+frames(35);ok(testNPC.state==='leave','recovered NPC withdraws')
+frames(74);ok(!testNPC.state,'NPC resumes walking')
+scene.remove(testNPC.g);peds.splice(peds.indexOf(testNPC),1)
+foot=false;player=original;speed=0;keys={};yaw=heading=originalYaw;park=original;frames(1)
 
 
 window.qa=results

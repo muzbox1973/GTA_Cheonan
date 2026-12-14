@@ -1,3 +1,12 @@
+import {
+  rigFighter,
+  recovering,
+  labels,
+  setState,
+  beginFight,
+  takeHit,
+  advanceFighter,
+} from "./rival.js";
 import { createSound } from "./sound.js";
 import { tower, towerFloors } from "./skyline.js";
 import { createDamage, types } from "./damage.js";
@@ -1459,7 +1468,8 @@ function person(c) {
       : [0xbd7952, 0xe7aa7e, 0xe7b487][Math.floor(rng() * 3)],
     jeans = main ? 0x22324a : rng() > 0.5 ? 0x364463 : 0x282739,
     hair = main ? 0x211820 : 0x302327;
-  if (!main)
+  if (c === 0xff692e) c = 0x9c263b;
+  else if (!main)
     c = [0x376777, 0x983f4c, 0xb5b2ac, 0x37559c, 0xc88338, 0x534267][
       Math.floor(rng() * 6)
     ];
@@ -1717,6 +1727,13 @@ function person(c) {
     piece(pulse, neon, 0, -0.19, 0, 0.117, 0.067, 0.133);
     piece(pulse, neon, 0, -0.048, -0.096, 0.065, 0.16, 0.021);
   }
+  const bones = g.children.slice(),
+    hips = joint(g, 0, 0.88, 0);
+  for (const bone of bones) {
+    bone.position.y -= 0.88;
+    hips.add(bone);
+  }
+  rigFighter(g, hips, chest, head, limbs);
   g.limbs = limbs;
   g.pose = (type, t, hand) => {
     const wind = sin(PI * t),
@@ -1775,6 +1792,7 @@ function person(c) {
     }
   };
   g.walk = (t, scale) => {
+    g.resetFighter();
     if (pulse) pulse.visible = false;
     for (let { k, leg, arm, calf, elbow } of limbs) {
       elbow.rotation.x = -0.21 - 0.61 * scale;
@@ -1930,12 +1948,208 @@ function flash(p, y, m) {
   o.rotation.y = yaw;
   effects.push({ o, t: 0 });
 }
-function react(p, a) {
-  p.stun = 0.62;
-  p.force = finisher ? 6 : action === "j" ? 1.03 : 2.4;
+let focus = null,
+  duelBlend = 0,
+  viewSide = 1,
+  sideAngle = 0,
+  focusRange = 1;
+let stagger = 0,
+  balance = 3,
+  restTime = 0,
+  getup = 0,
+  invincible = 0;
+const duel = $("duel");
+function clearLane(a, b) {
+  const r = dist(a, b),
+    n = Math.ceil(r / 0.16);
+  for (let i = 1; i < n; i++) {
+    const q = pt(a.x + ((b.x - a.x) * i) / n, a.z + ((b.z - a.z) * i) / n);
+    if (blocked(q, 0.13) || carAt(q)) return false;
+  }
+  return true;
+}
+let sparringModel;
+function challenge() {
+  if (!foot) return say("F로 내린 뒤 E를 누르세요");
+  const existing = peds.find((p) => p.training);
+  if (existing) {
+    existing.training = false;
+    existing.dismiss = true;
+    if (!recovering(existing)) setState(existing, "leave", 0.8);
+    say("대련 종료");
+    return;
+  }
+  if (peds.some((p) => p.state && p.state !== "leave"))
+    return say("현재 상대와 대결 중입니다");
+  for (let offset of [0, 0.38, -0.38, 0.8, -0.8, 1.5, -1.5, PI]) {
+    const angle = yaw + offset,
+      at = pt(player.x + 3 * sin(angle), player.z + 3 * cos(angle));
+    if (
+      blocked(at, 0.46) ||
+      carAt(at) ||
+      crowd(at, true, 0) ||
+      !clearLane(player, at)
+    )
+      continue;
+    const p = {
+      g: sparringModel ?? person(0xff692e),
+      training: true,
+      t: 0,
+      s: 0,
+      dir: 1,
+      e: nearest(at).e,
+    };
+    scene.add(p.g);
+    sparringModel = null;
+    place(p.g, at, angle + PI);
+    peds.push(p);
+    beginFight(p, angle + PI);
+    yaw = heading = angle;
+    portrait = panorama = false;
+    $("skyView").textContent = "전망";
+    msg = 0;
+    balance = 3;
+    return;
+  }
+  say("대련할 공간이 부족합니다");
+}
+function playerHit(kick) {
+  if (!foot || getup > 0 || invincible > 0 || action === "q" || pending === "q")
+    return;
+  balance--;
+  restTime = 4.2;
+  stagger = 0.32;
+  invincible = 0.75;
+  if (balance <= 0) {
+    getup = 2.12;
+    stagger = 0;
+    invincible = 3.2;
+  }
+  action = pending = queued = "";
+  comboTime = 0;
+  finisher = false;
+  kickback = kick ? 1 : 0.72;
+  flash(player, 1.15, gold);
+  sfx.tone(kick ? 194 : 139, 45, 0.17, 0.24);
+  sfx.burst(511, 0.11, 0.29);
+  if (!reduced)
+    $("hurt").animate([{ opacity: 0.85 }, { opacity: 0 }], { duration: 330 });
+}
+function updateBalance(dt) {
+  if (!foot) {
+    stagger = getup = restTime = invincible = 0;
+    balance = 3;
+    return;
+  }
+  stagger = max(0, stagger - dt);
+  invincible = max(0, invincible - dt);
+  restTime = max(0, restTime - dt);
+  if (getup > 0) {
+    getup = max(0, getup - dt);
+    if (!getup) balance = 3;
+  }
+  if (!restTime) balance = 3;
+}
+function fightStep(p, dt) {
+  const pos = p.g.position,
+    range = dist(pos, player);
+  p.g.visible = range < 68;
+  advanceFighter(p, dt, {
+    time,
+    range,
+    foot,
+    toPlayer: atan2(player.x - pos.x, player.z - pos.z),
+    clear: () => clearLane(pos, player),
+    move: (a, d) => {
+      const q = pt(pos.x + sin(a) * d, pos.z + cos(a) * d);
+      if (
+        obstructed(personBody(q), personBody(pos)) ||
+        carAt(q) ||
+        (foot ? dist(q, player) < 0.78 : insideCar(q, player, yaw, 0.42)) ||
+        peds.some((o) => o !== p && dist(o.g.position, q) < 0.74)
+      )
+        return false;
+      pos.x = q.x;
+      pos.z = q.z;
+      return true;
+    },
+    hit: playerHit,
+    land: () => {
+      if (range < 10) {
+        sfx.tone(124, 37, 0.25, 0.28);
+        sfx.burst(264, 0.22, 0.42);
+      }
+    },
+  });
+  if (!p.state) {
+    p.g.rotation.set(0, p.face, 0, "YXZ");
+    const { a, u, v, l } = p.e;
+    p.s = clamp((pos.x - a.x) * u + (pos.z - a.z) * v, 0, l);
+    if (p.training || p.dismiss) {
+      p.remove = true;
+      scene.remove(p.g);
+      sparringModel = p.g;
+    }
+  }
+}
+function updateDuel() {
+  let near = null,
+    closest = 12;
+  for (let i = peds.length - 1; i >= 0; i--) {
+    const p = peds[i];
+    if (p.remove) {
+      peds.splice(i, 1);
+      continue;
+    }
+    if (p.state && dist(p.g.position, player) < closest) {
+      near = p;
+      closest = dist(p.g.position, player);
+    }
+  }
+  if (near && near !== focus) {
+    const a = atan2(near.g.position.x - player.x, near.g.position.z - player.z);
+    const space = (k) => {
+      for (let i = 0.5; i < 4.5; i += 0.2) {
+        let p = pt(
+          player.x + sin(a + 2 * k) * i,
+          player.z + cos(a + 2 * k) * i,
+        );
+        if (blocked(p, 0.2, 1) || carAt(p)) return i;
+      }
+      return 4.5;
+    };
+    viewSide = space(1) > space(-1) ? 1 : -1;
+    if (!focus) sideAngle = a;
+  }
+  focus = near;
+  const active = !!(foot && (near || getup || stagger));
+  duel.hidden = !active;
+  if (!active) return;
+  let state = near?.state;
+  $("statusText").textContent = getup
+    ? getup > 0.82
+      ? "다운"
+      : "일어나는 중"
+    : stagger
+      ? "피격"
+      : state === "ready"
+        ? near.kick
+          ? "킥 준비 · Q 회피"
+          : "펀치 준비 · Q 회피"
+        : labels[state] || "대련";
+  duel.classList.toggle("warning", state === "ready" || state === "strike");
+  $("playerBar").style.transform = "scaleX(" + balance / 3 + ")";
+  $("rivalBar").style.transform =
+    "scaleX(" + (near ? max(0, 3 - near.hits) / 3 : 0) + ")";
+}
+
+function react(p, a, projectile = false) {
+  if (recovering(p)) return;
+  const heavy = !projectile && finisher && action === "l";
+  takeHit(p, a, projectile || action === "l" ? 2 : 1, heavy);
   kickback = finisher ? 1 : 0.52;
   soundFX(finisher ? 280 : 170, 38, 0.145);
-  if (action === "j" || action === "l") scoreHit();
+  if (!projectile && (action === "j" || action === "l")) scoreHit();
   damage.scatter(
     p.g.position.x,
     1.34,
@@ -1992,7 +2206,10 @@ function advancePeople(dt) {
         atan2(u, v),
       );
     }
-    p.stun = max(0, p.stun - dt);
+    if (p.state) {
+      fightStep(p, dt);
+      continue;
+    }
     let steps = 1.34 * dt;
     if (p.s < 4) p.dir = 1;
     if (p.s > l - 4) p.dir = -1;
@@ -2004,12 +2221,7 @@ function advancePeople(dt) {
     let dx = dest.x - pos.x,
       dz = dest.z - pos.z,
       ratio = min(1, steps / max(0.001, hypot(dx, dz)));
-    let q = p.stun
-      ? pt(
-          pos.x + sin(p.push) * dt * (p.force ?? 3) * p.stun,
-          pos.z + cos(p.push) * dt * (p.force ?? 3) * p.stun,
-        )
-      : pt(pos.x + dx * ratio, pos.z + dz * ratio);
+    let q = pt(pos.x + dx * ratio, pos.z + dz * ratio);
     let stop =
       obstructed(personBody(q), personBody(pos)) ||
       carAt(q) ||
@@ -2043,7 +2255,7 @@ function animateAction(dt) {
     if (foot) {
       $("tips").dataset.car = $("tips").innerHTML;
       $("tips").innerHTML =
-        "<kbd>J J L</kbd> 연속기　<kbd>Q</kbd> 회피　<kbd>K</kbd> / 클릭 펄스건　<kbd>Shift</kbd> 달리기　<kbd>F</kbd> 탑승　<kbd>C</kbd> 인물 보기";
+        "<kbd>E</kbd> 대련　<kbd>J J L</kbd> 연속기　<kbd>Q</kbd> 회피　<kbd>K</kbd> / 클릭 펄스건　<kbd>Shift</kbd> 달리기　<kbd>F</kbd> 탑승　<kbd>C</kbd> 인물 보기";
     } else $("tips").innerHTML = $("tips").dataset.car;
     $("actions").hidden = !foot;
   }
@@ -2051,7 +2263,7 @@ function animateAction(dt) {
     action = pending = queued = "";
     elapsed = 0;
   }
-  if (foot && !action) {
+  if (foot && !action && !stagger && !getup) {
     action = pending || (keys.k ? "k" : keys.j ? "j" : keys.l ? "l" : "");
     pending = queued;
     queued = "";
@@ -2060,7 +2272,20 @@ function animateAction(dt) {
     if (action === "j") hand *= -1;
     if (action === "j" || action === "l") soundFX(420, 92, 0.12);
     if (action === "q") {
-      dashAngle = yaw + (keys.a ? PI / 2 : keys.d ? -PI / 2 : keys.s ? PI : 0);
+      const threatened = peds.some(
+        (o) =>
+          (o.state === "ready" || o.state === "strike") &&
+          dist(o.g.position, player) < 2.5,
+      );
+      dashAngle =
+        yaw +
+        (keys.a
+          ? PI / 2
+          : keys.d
+            ? -PI / 2
+            : keys.s || (!keys.w && threatened)
+              ? PI
+              : 0);
       dashCD = 0.63;
       soundFX(245, 72, 0.22);
     }
@@ -2093,6 +2318,7 @@ function animateAction(dt) {
           let pos = p.g.position,
             r = dist(pos, player);
           return (
+            !recovering(p) &&
             r < (action === "j" ? 1.55 : 2.04) &&
             (pos.x - player.x) * sin(yaw) + (pos.z - player.z) * cos(yaw) >
               r * 0.46
@@ -2129,11 +2355,13 @@ function animateAction(dt) {
     for (let n = 0; n < 6; n++) {
       pos.x += sin(b.a) * dt * 6;
       pos.z += cos(b.a) * dt * 6;
-      let hit = peds.find((p) => dist(p.g.position, pos) < 0.57);
+      let hit = peds.find(
+        (p) => !recovering(p) && dist(p.g.position, pos) < 0.57,
+      );
       if (blocked(pos, 0.1) || carAt(pos) || hit) {
         let barrier = damage.at(pos, 0.1);
         if (barrier) damage.strike(barrier, pos, b.a, 25, "pulse");
-        else if (hit) react(hit, b.a);
+        else if (hit) react(hit, b.a, true);
         else flash(pos, pos.y, neon);
         b.life = 0;
         break;
@@ -2353,7 +2581,7 @@ function menu(m) {
     m === "map"
       ? "지도를 클릭하면 가까운 도로로 안내합니다.　" +
         (custom ? '<button id="cancel">경유지 취소</button>' : "")
-      : "<p>연두색 표식을 따라 목적지에서 멈추면 배달료를 받습니다.<br>6번째 배달 후 새 회차가 시작됩니다. 지도에서 자유롭게 경유지를 선택할 수 있습니다.</p>WASD / 방향키 이동 · Space 급제동 · F 승하차 · Shift 달리기 · 도보 Q 회피 · J 펀치 · L 발차기 · K 또는 클릭 펄스건 · 우클릭 드래그 방향 전환<br>V 도시 전망 · H 경적 · C 시점 변경 · 마우스 드래그로 둘러보기 · R 도로 복귀 · M 지도 · Esc 일시 정지";
+      : "<p>연두색 표식을 따라 목적지에서 멈추면 배달료를 받습니다.<br>6번째 배달 후 새 회차가 시작됩니다. 지도에서 자유롭게 경유지를 선택할 수 있습니다.</p>WASD / 방향키 이동 · Space 급제동 · F 승하차 · Shift 달리기 · 도보 E 대련 시작·종료 · Q 회피 · J 펀치 · L 발차기 · K 또는 클릭 펄스건 · 우클릭 드래그 방향 전환<br>V 도시 전망 · H 경적 · C 시점 변경 · 마우스 드래그로 둘러보기 · R 도로 복귀 · M 지도 · Esc 일시 정지";
   if (m === "map") {
     map(true);
     if ($("cancel"))
@@ -2508,6 +2736,11 @@ function press(k) {
   }
   if (mode) return;
   keys[k] = true;
+  if (foot && (getup || stagger) && k !== "r" && k !== "e") return;
+  if (k === "e") {
+    challenge();
+    return;
+  }
   if (foot && durations[k]) {
     if (k === "q") {
       if (dashCD <= 0) {
@@ -2546,7 +2779,7 @@ function press(k) {
       if (!q) return say("내릴 공간이 부족합니다");
       player = q;
       foot = true;
-      say("J → J → L 회전 킥　·　Q 회피");
+      say("E 대련　·　J → J → L 회전 킥　·　Q 회피");
     }
     sfx.door();
     speed = 0;
@@ -2655,7 +2888,7 @@ function update(dt) {
         ? 15 * sin((PI * elapsed) / durations.q)
         : f * (keys.shift ? 8 : 4);
     if (action === "q") turn = 0;
-    if (action || pending) portrait = false;
+    if (action || pending || stagger || getup) portrait = false;
   } else {
     speed += dt * f * (f * speed < 0 ? 24 : 12);
     speed = clamp(speed, -12, 48);
@@ -2663,7 +2896,24 @@ function update(dt) {
       Math.sign(speed) *
       max(0, abs(speed) - dt * (keys[" "] ? 32 : f ? 0.8 : 4));
   }
+  updateBalance(dt);
   advancePeople(dt);
+  updateDuel();
+  if (stagger || getup) {
+    speed = 0;
+    turn = 0;
+  } else if (
+    foot &&
+    focus?.training &&
+    !turn &&
+    !speed &&
+    !dragging &&
+    focus.state !== "leave"
+  ) {
+    const angle =
+      atan2(focus.g.position.x - player.x, focus.g.position.z - player.z) - yaw;
+    yaw += atan2(sin(angle), cos(angle)) * min(1, dt * 12);
+  }
   const incomingSpeed = abs(speed);
   movePlayer(dt, turn);
   if (!foot && incomingSpeed > 3 && speed === 0) sfx.burst(254, 0.2, 0.47);
@@ -2675,6 +2925,28 @@ function update(dt) {
   if (foot) {
     place(walker, player, yaw);
     walker.walk(time * (keys.shift ? 13 : 9), speed ? 1 : 0);
+    if (
+      focus &&
+      !stagger &&
+      !getup &&
+      !action &&
+      !pending &&
+      !speed &&
+      !portrait &&
+      focus.state !== "leave"
+    )
+      walker.fightPose("guard", 0, false, 1, time);
+    if (stagger) walker.fightPose("hurt", 1 - stagger / 0.32, false, 1, time);
+    if (getup) {
+      const t = 2.12 - getup;
+      walker.fightPose(
+        t < 0.42 ? "fall" : t < 1.3 ? "down" : "rise",
+        t < 0.42 ? t / 0.42 : t < 1.3 ? 1 : (t - 1.3) / 0.82,
+        false,
+        1,
+        time,
+      );
+    }
   }
   for (let t of traffic) {
     t.g.visible = dist(player, t.g.position) < 195;
@@ -2782,6 +3054,40 @@ function update(dt) {
   if (panorama) {
     cam.position.set(player.x - sin(pan) * 93, 137, player.z - cos(pan) * 93);
     cam.lookAt(player.x + sin(pan) * 119, 14, player.z + cos(pan) * 119);
+  }
+  if (!foot || portrait || panorama) duelBlend = 0;
+  else duelBlend += ((focus ? 1 : 0) - duelBlend) * (1 - Math.exp(-dt * 8));
+  if (duelBlend > 0.002) {
+    if (focus) {
+      const other = focus.g.position;
+      const delta = atan2(other.x - player.x, other.z - player.z) - sideAngle;
+      sideAngle += atan2(sin(delta), cos(delta)) * (1 - Math.exp(-dt * 10));
+      focusRange +=
+        (min(6, dist(other, player)) - focusRange) * (1 - Math.exp(-dt * 9));
+    }
+    let mx = player.x + sin(sideAngle) * focusRange * 0.5,
+      mz = player.z + cos(sideAngle) * focusRange * 0.5;
+    let a = sideAngle + viewSide * 1.98,
+      d = 3.15 + focusRange * 0.39;
+    for (let i = 0.6; i <= d; i += 0.18) {
+      let sample = pt(mx + sin(a) * i, mz + cos(a) * i);
+      if (blocked(sample, 0.17, 1.2)) {
+        d = max(0.8, i - 0.26);
+        break;
+      }
+    }
+    const f = duelBlend;
+    cam.position.lerp(
+      new T.Vector3(
+        mx + sin(a) * d,
+        1.82 + 0.19 * focusRange + max(0, 3 - d),
+        mz + cos(a) * d,
+      ),
+      f,
+    );
+    const normal = cam.getWorldDirection(new T.Vector3());
+    const aim = new T.Vector3(mx, 0.92, mz).sub(cam.position).normalize();
+    cam.lookAt(normal.lerp(aim, f).add(cam.position));
   }
   sky.position.copy(cam.position);
   sun.target.position.set(player.x, 0, player.z);
