@@ -1,0 +1,87 @@
+// Coordinates refer to the supplied 1203 x 816 map. Null height means an estimated floor spacing.
+export const sites = [
+  {
+    name: "롯데마트 성정점",
+    x: 478,
+    z: 298,
+    w: 128,
+    d: 72,
+    a: -0.09,
+    floors: 5,
+    height: 23.2,
+    base: 13,
+    source: "https://xn--hq1bk10a0wb12g.kr/kiosk-facility/kiosk-1ldkjli/",
+  },
+  {
+    name: "신라스테이 천안",
+    x: 863,
+    z: 365,
+    w: 68,
+    d: 46,
+    a: -0.1,
+    floors: 15,
+    height: 59.88,
+    base: 15,
+    source: "https://dealwiki.co.kr/asset/A100225",
+  },
+  {
+    name: "학산리젠다빌 3차",
+    x: 629,
+    z: 321,
+    w: 42,
+    d: 51,
+    a: -0.1,
+    floors: 12,
+    height: 42.65,
+    base: 21,
+    source: "https://www.cherryauction.co.kr/items/B000283/20260130010151/1",
+  },
+  {
+    name: "프라지움 11차",
+    x: 704,
+    z: 355,
+    w: 70,
+    d: 43,
+    a: -0.1,
+    floors: 15,
+    height: null,
+    base: 22,
+    source:
+      "https://zippoom.com/부동산/충남-천안시-서북구-성정동-프라지움11차/homs2m",
+  },
+  {
+    name: "건일아파트",
+    x: 665,
+    z: 608,
+    w: 56,
+    d: 19,
+    a: -0.19,
+    floors: 5,
+    height: null,
+    base: 23,
+    source: "https://datenkr.com/address/충남/천안시-서북구/성정동/628-11",
+  },
+  {
+    name: "대우목화아파트",
+    x: 686,
+    z: 741,
+    w: 76,
+    d: 15,
+    a: -0.2,
+    floors: 5,
+    height: null,
+    base: 18,
+    source: "https://chungyakalji.com/complex/A33117005",
+  },
+];
+export const blocks = sites.slice(0, 5);
+for (let i = 0; i < 3; i++)
+  for (let j = 0; j < (i === 2 ? 5 : 6); j++) {
+    blocks.push({
+      ...sites[5],
+      x: 590 + 109 * i - 5.3 * j,
+      z: 646 + 22 * i + 26 * j,
+      number: [17, 11, 5][i] - j,
+      w: i === 0 ? 73 : 84,
+    });
+  }
